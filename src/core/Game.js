@@ -17,6 +17,11 @@ import { SaveSystem } from '../storage/SaveSystem.js';
 import { cellToScreen } from '../grid/IsoGrid.js';
 import { playPlacementFor } from '../ui/Audio.js';
 
+// Wait this long after the last change before auto-saving.
+const AUTO_SAVE_MS = 600;
+// A second press within this time confirms a reset.
+const RESET_CONFIRM_MS = 3000;
+
 export class Game {
     constructor(canvas, ui = null) {
         this.canvas = canvas;
@@ -44,6 +49,20 @@ export class Game {
 
         // Center camera over grid
         this._centerCamera();
+
+        // Turning the phone changes the free space completely, so re-frame.
+        this._wasLandscape = window.innerWidth > window.innerHeight;
+        window.addEventListener('resize', () => {
+            const landscape = window.innerWidth > window.innerHeight;
+            if (landscape === this._wasLandscape) return;
+            this._wasLandscape = landscape;
+            this._centerCamera();
+        });
+
+        this._autoSaveOn = false;
+        this._autoSaveTimer = null;
+        this._saveFailedShown = false;
+        this._resetArmedUntil = 0;
 
         // Animation loop
         this._loop = this._loop.bind(this);
@@ -163,13 +182,63 @@ export class Game {
         this.ui?.showToast(ok ? 'Saved your island' : 'Save failed');
     }
 
+    /** Begin saving changes by themselves. Call once the world is loaded. */
+    startAutoSave() {
+        this._autoSaveOn = true;
+        this._markSaved();
+        // Phones close pages without warning; these are the last events we get.
+        window.addEventListener('pagehide', () => this._autoSaveNow());
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') this._autoSaveNow();
+        });
+    }
+
+    _markSaved() {
+        this._savedTerrain = this.tileMap.terrainVersion;
+        this._savedObjects = this.tileMap.objectsVersion;
+    }
+
+    _watchForChanges() {
+        if (!this._autoSaveOn
+            || (this._savedTerrain === this.tileMap.terrainVersion
+                && this._savedObjects === this.tileMap.objectsVersion)) return;
+        this._markSaved();
+        this._unsaved = true;
+        clearTimeout(this._autoSaveTimer);
+        this._autoSaveTimer = setTimeout(() => this._autoSaveNow(), AUTO_SAVE_MS);
+    }
+
+    _autoSaveNow() {
+        this._watchForChanges();
+        clearTimeout(this._autoSaveTimer);
+        // An untouched starter village isn't worth saving; otherwise save
+        // even without edits, to keep the camera position.
+        if (!this._unsaved && !SaveSystem.exists()) return;
+        this._unsaved = false;
+        if (this.tileMap.isEmpty()) {
+            SaveSystem.clear();
+            return;
+        }
+        const ok = SaveSystem.save(this.tileMap, this.camera);
+        if (!ok && !this._saveFailedShown) this.ui?.showToast('Auto-save failed', 4000);
+        this._saveFailedShown = !ok;
+    }
+
     load() {
         const ok = SaveSystem.load(this.tileMap, this.camera);
         if (ok) this.renderer.markDirty();
         return ok;
     }
 
+    /** Clears the island and its save, so it takes two presses. */
     reset() {
+        const now = performance.now();
+        if (now > this._resetArmedUntil) {
+            this._resetArmedUntil = now + RESET_CONFIRM_MS;
+            this.ui?.showToast('Press reset again to clear everything', RESET_CONFIRM_MS);
+            return;
+        }
+        this._resetArmedUntil = 0;
         this.tileMap.clearAll();
         SaveSystem.clear();
         this._centerCamera();
@@ -328,6 +397,7 @@ export class Game {
         // free at idle. We still keep `requestAnimationFrame` ticking so
         // we resume instantly when input or animations resume.
         this.renderer.draw();
+        this._watchForChanges();
         requestAnimationFrame(this._loop);
     }
 }

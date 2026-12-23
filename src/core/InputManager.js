@@ -31,6 +31,9 @@ const TOUCH_MOVE_THRESHOLD = 8;
 const TAP_SLOP = 10;
 // Max ms a touch may stay down and still register as a tap on release.
 const TAP_MAX_MS = 350;
+// Hold brush strokes back this long, so the first finger of a pinch
+// doesn't paint before the second one lands.
+const BRUSH_DELAY_MS = 120;
 
 export class InputManager {
     constructor(canvas, camera, game) {
@@ -54,6 +57,7 @@ export class InputManager {
         this._touchSecondaryFired = false;
         this._longPressTimer = null;
         this._lastBrushTouchKey = null;
+        this._heldBrushCells = [];
         this._pinchLastDist = 0;
         this._pinchLastMid = { x: 0, y: 0 };
         this._lastTouchScreen = null; // last x/y of the active finger, for tap on release
@@ -215,6 +219,7 @@ export class InputManager {
             this._touchMoved = false;
             this._touchSecondaryFired = false;
             this._lastBrushTouchKey = null;
+            this._heldBrushCells = [];
 
             // Hover the cell under the finger right away so the placement
             // preview tracks where the user touched.
@@ -239,6 +244,7 @@ export class InputManager {
             this._clearLongPressTimer();
             this._touchMode = 'pinch';
             this._touchSecondaryFired = false;
+            this._heldBrushCells = [];
             const [a, b] = Array.from(this._touches.values()).slice(0, 2);
             this._pinchLastDist = Math.max(1, this._distance(a, b));
             this._pinchLastMid = this._midpoint(a, b);
@@ -287,8 +293,9 @@ export class InputManager {
                     // Primary click respects the active tool — in erase
                     // mode it erases, in place mode it places. Same as
                     // the mouse brush path.
-                    this.game.onPrimaryClick(cell.gx, cell.gy);
+                    this._heldBrushCells.push(cell);
                 }
+                if (performance.now() - tp.startTime >= BRUSH_DELAY_MS) this._flushBrush();
             }
         } else if (this._touchMode === 'pinch') {
             const [a, b] = Array.from(this._touches.values()).slice(0, 2);
@@ -332,7 +339,8 @@ export class InputManager {
             const dx = lifted.x - lifted.startX;
             const dy = lifted.y - lifted.startY;
             const moved = (Math.abs(dx) + Math.abs(dy)) > TAP_SLOP;
-            const tap = !moved && elapsed < TAP_MAX_MS && !this._touchSecondaryFired;
+            const tap = e.type !== 'touchcancel' && !moved && elapsed < TAP_MAX_MS && !this._touchSecondaryFired;
+            if (e.type !== 'touchcancel') this._flushBrush();
             if (tap) {
                 const cell = this._screenToCellXY(lifted.x, lifted.y);
                 this.game.onPrimaryClick(cell.gx, cell.gy);
@@ -361,6 +369,11 @@ export class InputManager {
             this._touchMoved = true;
             this._touchSecondaryFired = true; // belt + suspenders: also blocks tap
         }
+    }
+
+    _flushBrush() {
+        for (const c of this._heldBrushCells) this.game.onPrimaryClick(c.gx, c.gy);
+        this._heldBrushCells = [];
     }
 
     _clearLongPressTimer() {
