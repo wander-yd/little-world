@@ -33,8 +33,8 @@ arranging things until they look right.
   6× display resolution at load time, baked into high-DPI cached
   layers, then composited per frame so the canvas stays crisp at
   every zoom on every screen density.
-- **Auto-save.** Your island is persisted to `localStorage` and
-  re-loaded on the next visit.
+- **Auto-save.** Every change is saved to `localStorage` in this
+  browser and re-loaded on the next visit.
 - **Tasteful sound design.** Distinct placement sounds for water,
   stone, wood, small vegetation, large vegetation, and UI clicks,
   with debounced overlap so brush-painting doesn't flood the bus.
@@ -57,7 +57,7 @@ arranging things until they look right.
 | `E` | Toggle erase mode |
 | `G` | Toggle grid overlay |
 | `1`–`5` | Switch palette categories |
-| `S` / `R` | Save / reset |
+| `S` / `R` | Save now / reset (press twice) |
 
 ### Touch
 
@@ -127,7 +127,7 @@ netlify deploy --prod
 │   │   ├── AssetPalette.js
 │   │   ├── HUD.js
 │   │   └── Audio.js         # WebAudio clip routing + debouncing
-│   └── persistence/
+│   └── storage/
 │       └── SaveSystem.js
 ├── assets/                  # PNG asset pack (pre-generated)
 ├── *.ogg                    # placement / UI sound effects

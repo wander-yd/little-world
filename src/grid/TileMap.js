@@ -99,6 +99,10 @@ export class TileMap {
         this.objectsVersion++;
     }
 
+    isEmpty() {
+        return this.objects.length === 0 && this.terrain.every(t => !t);
+    }
+
     serialize() {
         return {
             width: this.width,
@@ -120,7 +124,15 @@ export class TileMap {
         this.objects = (data.objects ?? []).map(objectFactory);
         this._occupancy = new Array(this.width * this.height).fill(null);
         for (const obj of this.objects) this._stampOccupancy(obj, obj);
-        this._nextId = this.objects.length + 1;
+        // Ids must stay unique after erasing, so continue from the highest one.
+        // Older saves can already hold duplicates; renumber those.
+        const seen = new Set();
+        let maxId = this.objects.reduce((m, o) => Math.max(m, o.id || 0), 0);
+        for (const obj of this.objects) {
+            if (!obj.id || seen.has(obj.id)) obj.id = ++maxId;
+            seen.add(obj.id);
+        }
+        this._nextId = maxId + 1;
         this.terrainVersion++;
         this.objectsVersion++;
     }

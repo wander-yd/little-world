@@ -43,6 +43,7 @@ async function main() {
     } else {
         seedExampleVillage(game);
     }
+    game.startAutoSave();
 
     loadingScreen.classList.add('hidden');
     app.classList.remove('hidden');
