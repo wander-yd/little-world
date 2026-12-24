@@ -9,7 +9,7 @@ node tools/people/make.mjs /path/to/nearo
 ```
 
 Nearo needs its packages installed (`npm install`), and a version that has the
-`stand` and `walk` poses in `public/room/people.js`.
+`walk` pose in `public/room/people.js`.
 
 Each picture has 8 rows (directions, in the order of `DIRECTIONS` in
 `src/people/People.js`) and 9 columns (standing, then the 8 frames of a walk).

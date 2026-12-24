@@ -123,9 +123,9 @@ export function sheet(name) {
     const ctx = canvas.getContext('2d');
     DIRECTIONS.forEach((direction, row) => {
         for (let column = 0; column <= WALK_FRAMES; column++) {
-            const [pose, phase] = column ? ['walk', (column - 1) / WALK_FRAMES] : ['stand', 0];
+            const phase = column ? (column - 1) / WALK_FRAMES : 0; // a walk at 0 is standing still
             ctx.setTransform(STORED, 0, 0, STORED, column * FRAME.w * STORED, row * FRAME.h * STORED);
-            draw(ctx, cubesOf(presets[name], pose, phase, direction));
+            draw(ctx, cubesOf(presets[name], 'walk', phase, direction));
         }
     });
     return canvas.toDataURL('image/webp', 0.9);
