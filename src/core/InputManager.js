@@ -12,6 +12,7 @@
  *   • Single-finger drag (place)   → brush-place across cells
  *   • Single-finger drag (erase)   → brush-erase across cells
  *   • Single-finger drag (pan)     → pan camera
+ *   • Walk tool                    → tap to walk there, drag to pan, long-press does nothing
  *   • Two-finger pinch             → zoom in / out, anchored at the gesture midpoint
  *   • Two-finger drag              → pan (always works, regardless of active tool)
  */
@@ -101,7 +102,7 @@ export class InputManager {
         this._lastY = sy;
         this._pressedButton = e.button;
 
-        const canBrush = this.game.tool !== 'pan'
+        const canBrush = !this.game.dragPans
             && (e.button === 0 || e.button === 2)
             && !e.shiftKey;
         if (canBrush) {
@@ -134,9 +135,9 @@ export class InputManager {
         }
 
         // Pan with middle button always; with left only in pan mode.
-        const panMode = this.game.tool === 'pan';
+        const panMode = this.game.dragPans;
         if (this._pressedButton === 1 || panMode || (this._dragMoved && e.shiftKey)) {
-            this.camera.pan(dx, dy);
+            this.game.panBy(dx, dy);
         }
         this._lastX = sx;
         this._lastY = sy;
@@ -153,10 +154,10 @@ export class InputManager {
         }
         if (this._dragMoved) { this._pressedButton = null; return; }
 
-        const { gx, gy } = this._toCell(e);
+        const { gx, gy, sx, sy } = this._toCell(e);
 
         if (e.button === 0) {
-            this.game.onPrimaryClick(gx, gy);
+            this.game.onPrimaryClick(gx, gy, { sx, sy });
         } else if (e.button === 2) {
             this.game.onSecondaryClick(gx, gy);
         }
@@ -281,12 +282,11 @@ export class InputManager {
 
             if (!this._touchMoved) return;
 
-            const tool = this.game.tool;
-            if (tool === 'pan') {
+            if (this.game.dragPans) {
                 const fdx = tp.x - (tp.lastX ?? tp.x);
                 const fdy = tp.y - (tp.lastY ?? tp.y);
-                if (fdx || fdy) this.camera.pan(fdx, fdy);
-            } else if (tool === 'place' || tool === 'erase') {
+                if (fdx || fdy) this.game.panBy(fdx, fdy);
+            } else {
                 const key = `${cell.gx},${cell.gy}`;
                 if (key !== this._lastBrushTouchKey) {
                     this._lastBrushTouchKey = key;
@@ -312,7 +312,7 @@ export class InputManager {
             // Two-finger pan: midpoint drift moves the camera too.
             const pdx = mid.x - this._pinchLastMid.x;
             const pdy = mid.y - this._pinchLastMid.y;
-            if (pdx || pdy) this.camera.pan(pdx, pdy);
+            if (pdx || pdy) this.game.panBy(pdx, pdy);
 
             this._pinchLastDist = dist;
             this._pinchLastMid = mid;
@@ -343,7 +343,7 @@ export class InputManager {
             if (e.type !== 'touchcancel') this._flushBrush();
             if (tap) {
                 const cell = this._screenToCellXY(lifted.x, lifted.y);
-                this.game.onPrimaryClick(cell.gx, cell.gy);
+                this.game.onPrimaryClick(cell.gx, cell.gy, { sx: lifted.x, sy: lifted.y });
             }
         }
 
@@ -404,6 +404,7 @@ export class InputManager {
             '4': () => this.game.setCategory('water'),
             '5': () => this.game.setCategory('buildings'),
             'e': () => this.game.setTool(this.game.tool === 'erase' ? 'place' : 'erase'),
+            'w': () => this.game.setTool(this.game.tool === 'walk' ? 'place' : 'walk'),
             'g': () => this.game.toggleGrid(),
             's': () => this.game.save(),
             'r': () => this.game.reset(),

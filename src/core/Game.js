@@ -13,6 +13,7 @@ import { InputManager } from './InputManager.js';
 import { TileMap } from '../grid/TileMap.js';
 import { PlacementSystem } from '../building/PlacementSystem.js';
 import { ASSET_INDEX, ASSET_MANIFEST } from '../assets/assetManifest.js';
+import { People } from '../people/People.js';
 import { SaveSystem } from '../storage/SaveSystem.js';
 import { cellToScreen } from '../grid/IsoGrid.js';
 import { playPlacementFor } from '../ui/Audio.js';
@@ -21,6 +22,9 @@ import { playPlacementFor } from '../ui/Audio.js';
 const AUTO_SAVE_MS = 600;
 // A second press within this time confirms a reset.
 const RESET_CONFIRM_MS = 3000;
+// Walking zooms in at least this close, and the view catches up this fast.
+const WALK_ZOOM = 1.4;
+const CATCH_UP_MS = 260;
 
 export class Game {
     constructor(canvas, ui = null) {
@@ -29,6 +33,8 @@ export class Game {
         this.camera = new Camera();
         this.renderer = new Renderer(canvas, this.camera, this.tileMap);
         this.placement = new PlacementSystem(this.tileMap);
+        this.people = new People(this.tileMap);
+        this.renderer.people = this.people;
         this.input = new InputManager(canvas, this.camera, this);
 
         // Any camera mutation (pan/zoom/recenter) needs the next frame
@@ -36,7 +42,7 @@ export class Game {
         this.camera.onChange(() => this.renderer.markDirty());
 
         // Default selection
-        this.tool = 'place';                  // 'place' | 'erase' | 'pan'
+        this.tool = 'place';                  // 'place' | 'erase' | 'pan' | 'walk'
         this.category = 'terrain';
         this.selectedAssetId = ASSET_MANIFEST.find(a => a.category === 'terrain').id;
         this.ui = ui;
@@ -57,7 +63,16 @@ export class Game {
             if (landscape === this._wasLandscape) return;
             this._wasLandscape = landscape;
             this._centerCamera();
+            if (this.tool === 'walk') {
+                this._buildView = this._cameraView();
+                this._startFollowing();
+            }
         });
+
+        // While walking, the view from before is kept here to go back to.
+        this._buildView = null;
+        this._cameraGoal = null;
+        this._following = false;
 
         this._autoSaveOn = false;
         this._autoSaveTimer = null;
@@ -109,17 +124,84 @@ export class Game {
 
     /* ── Intents from UI / input ──────────────────────────────── */
 
+    /** Dragging moves the view instead of building. */
+    get dragPans() { return this.tool === 'pan' || this.tool === 'walk'; }
+
+    panBy(dx, dy) {
+        // Looking around yourself stops the view following, until the next walk.
+        this._following = false;
+        this._cameraGoal = null;
+        this.camera.pan(dx, dy);
+    }
+
     setTool(t) {
+        if (t !== this.tool) {
+            if (t === 'walk') this._enterWalk();
+            else if (this.tool === 'walk') this._leaveWalk();
+        }
         this.tool = t;
         this.renderer.eraseMode = (t === 'erase');
         this.canvas.style.cursor = t === 'pan' ? 'grab'
+                                  : t === 'walk' ? 'pointer'
                                   : t === 'erase' ? 'crosshair'
                                   : 'crosshair';
         this.renderer.markDirty();
         this.ui?.update();
     }
 
+    _enterWalk() {
+        this._buildView = this._cameraView();
+        this.renderer.walkMode = true;
+        this.renderer.hoverCell = null;
+        document.body.classList.add('walking');
+        this._startFollowing();
+    }
+
+    _leaveWalk() {
+        this.renderer.walkMode = false;
+        document.body.classList.remove('walking');
+        this._following = false;
+        this._cameraGoal = this._buildView;
+        this._buildView = null;
+    }
+
+    _cameraView() {
+        const { offsetX, offsetY, zoom } = this.camera;
+        return { offsetX, offsetY, zoom };
+    }
+
+    _startFollowing() {
+        this._following = true;
+        this._followZoom = Math.max(this.camera.zoom, WALK_ZOOM);
+    }
+
+    /** Ease the camera towards the person being walked, or back to the building view. */
+    _moveCamera(ms) {
+        if (this._following) {
+            const { cell, x, y } = this.people.active;
+            if (!cell) return;
+            const at = cellToScreen(x + 0.5, y + 0.5);
+            const zoom = this._followZoom;
+            this._cameraGoal = {
+                zoom,
+                offsetX: window.innerWidth / 2 - at.x * zoom,
+                offsetY: window.innerHeight / 2 - (at.y - 30) * zoom,
+            };
+        }
+        const goal = this._cameraGoal;
+        if (!goal) return;
+        const camera = this.camera;
+        const near = Math.abs(goal.offsetX - camera.offsetX) + Math.abs(goal.offsetY - camera.offsetY) < 0.5
+            && Math.abs(goal.zoom - camera.zoom) < 0.002;
+        if (near && !this._following) this._cameraGoal = null;
+        if (near && camera.zoom === goal.zoom) return;
+        const part = near ? 1 : 1 - Math.exp(-ms / CATCH_UP_MS);
+        for (const key of ['offsetX', 'offsetY', 'zoom']) camera[key] += (goal[key] - camera[key]) * part;
+        camera._notify();
+    }
+
     setCategory(cat) {
+        if (this.tool === 'walk') this.setTool('place');
         if (this.category === cat) return;
         this.category = cat;
         // Auto-select first asset of that category.
@@ -138,7 +220,7 @@ export class Game {
         this.category = a.category;
         if (changed) this._resetFlip();
         // Picking an asset implies "place" mode.
-        if (this.tool === 'erase') this.setTool('place');
+        if (this.tool === 'erase' || this.tool === 'walk') this.setTool('place');
         this.renderer.markDirty();
         this.ui?.update();
     }
@@ -178,7 +260,7 @@ export class Game {
     }
 
     save() {
-        const ok = SaveSystem.save(this.tileMap, this.camera);
+        const ok = SaveSystem.save(this.tileMap, this._buildView ?? this.camera, this.people);
         this.ui?.showToast(ok ? 'Saved your island' : 'Save failed');
     }
 
@@ -196,12 +278,14 @@ export class Game {
     _markSaved() {
         this._savedTerrain = this.tileMap.terrainVersion;
         this._savedObjects = this.tileMap.objectsVersion;
+        this._savedPeople = this.people.version;
     }
 
     _watchForChanges() {
         if (!this._autoSaveOn
             || (this._savedTerrain === this.tileMap.terrainVersion
-                && this._savedObjects === this.tileMap.objectsVersion)) return;
+                && this._savedObjects === this.tileMap.objectsVersion
+                && this._savedPeople === this.people.version)) return;
         this._markSaved();
         this._unsaved = true;
         clearTimeout(this._autoSaveTimer);
@@ -219,13 +303,13 @@ export class Game {
             SaveSystem.clear();
             return;
         }
-        const ok = SaveSystem.save(this.tileMap, this.camera);
+        const ok = SaveSystem.save(this.tileMap, this._buildView ?? this.camera, this.people);
         if (!ok && !this._saveFailedShown) this.ui?.showToast('Auto-save failed', 4000);
         this._saveFailedShown = !ok;
     }
 
     load() {
-        const ok = SaveSystem.load(this.tileMap, this.camera);
+        const ok = SaveSystem.load(this.tileMap, this.camera, this.people);
         if (ok) this.renderer.markDirty();
         return ok;
     }
@@ -284,6 +368,7 @@ export class Game {
     /* ── Mouse callbacks (called by InputManager) ─────────────── */
 
     onHover(cell) {
+        if (this.tool === 'walk') return;
         const prev = this.renderer.hoverCell;
         const sameCell = prev && prev.gx === cell.gx && prev.gy === cell.gy;
         this.renderer.hoverCell = cell;
@@ -304,7 +389,24 @@ export class Game {
         if (!sameCell) this.renderer.markDirty();
     }
 
-    onPrimaryClick(gx, gy) {
+    /** Tap someone to walk them; tap anywhere else to send them there. */
+    _walkClick(gx, gy, { sx, sy }) {
+        const world = this.camera.screenToWorld(sx, sy);
+        const tapped = this.people.at(world.x, world.y);
+        if (tapped && tapped !== this.people.active) this.people.active = tapped;
+        else if (this.tileMap.inBounds(gx, gy)) this.people.walkTo(gx, gy);
+        else return;
+        // Keep the player's own zoom, and only follow again.
+        this._following = true;
+        this._followZoom = this.camera.zoom;
+        this.renderer.markDirty();
+    }
+
+    onPrimaryClick(gx, gy, screen) {
+        if (this.tool === 'walk') {
+            if (screen) this._walkClick(gx, gy, screen);
+            return;
+        }
         if (!this.tileMap.inBounds(gx, gy)) return;
         if (this.tool === 'erase') {
             // Capture what's about to be removed so we can pick the right
@@ -343,7 +445,8 @@ export class Game {
     }
 
     onSecondaryClick(gx, gy) {
-        // Right click always erases.
+        // Right click always erases, except while walking.
+        if (this.tool === 'walk') return;
         if (!this.tileMap.inBounds(gx, gy)) return;
         const objHere = this.tileMap.objectAt(gx, gy);
         const terrainHere = this.tileMap.getTerrain(gx, gy);
@@ -389,6 +492,16 @@ export class Game {
         return result;
     }
 
+    /** People come out once the island has finished building itself. */
+    showPeople() {
+        if (this.renderer.isAnimating) {
+            setTimeout(() => this.showPeople(), 100);
+            return;
+        }
+        this.people.visible = true;
+        this.renderer.markDirty();
+    }
+
     /* ── Frame loop ───────────────────────────────────────────── */
 
     _loop() {
@@ -396,6 +509,10 @@ export class Game {
         // there are no animations running, so this loop is effectively
         // free at idle. We still keep `requestAnimationFrame` ticking so
         // we resume instantly when input or animations resume.
+        const now = performance.now();
+        if (this.people.update(now)) this.renderer.markDirty();
+        this._moveCamera(Math.min(100, now - (this._lastLoop ?? now)));
+        this._lastLoop = now;
         this.renderer.draw();
         this._watchForChanges();
         requestAnimationFrame(this._loop);
