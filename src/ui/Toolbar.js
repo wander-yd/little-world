@@ -8,6 +8,7 @@
 import { playUiClick } from './Audio.js';
 
 const TOOL_ICONS = {
+    walk:  drawWalkIcon,
     place: drawPlaceIcon,
     fill:  drawFillIcon,
     erase: drawEraseIcon,
@@ -18,6 +19,7 @@ const TOOL_ICONS = {
 };
 
 const TOOL_BUTTONS = [
+    { id: 'walk',   label: 'Walk'   },
     { id: 'place',  label: 'Place'  },
     { id: 'fill',   label: 'Fill'   },
     { id: 'erase',  label: 'Erase'  },
@@ -77,6 +79,7 @@ export class Toolbar {
     _onClick(id) {
         playUiClick();
         switch (id) {
+            case 'walk':  this.game.setTool(this.game.tool === 'walk' ? 'place' : 'walk'); break;
             case 'place': this.game.setTool('place'); break;
             case 'erase': this.game.setTool('erase'); break;
             case 'pan':   this.game.setTool('pan');   break;
@@ -92,7 +95,8 @@ export class Toolbar {
         const grid = this.game.renderer.showGrid;
         for (const [id, btn] of this.buttons) {
             btn.classList.toggle('active',
-                (id === 'place' && tool === 'place')
+                (id === 'walk'  && tool === 'walk')
+             || (id === 'place' && tool === 'place')
              || (id === 'erase' && tool === 'erase')
              || (id === 'pan'   && tool === 'pan')
              || (id === 'grid'  && grid)
@@ -107,6 +111,7 @@ export class Toolbar {
  * The shapes use universally-recognised metaphors so the user can
  * understand what each tool does without reading the label:
  *
+ *   walk  → two footprints
  *   place → map pin (Google-Maps-style "drop here")
  *   fill  → paint bucket with green paint inside
  *   erase → classic pencil eraser block (rubber + metal collar)
@@ -124,6 +129,26 @@ const PAPER     = '#fafaf5';
 const GRASS     = '#7eaa5f';
 const GRASS_DK  = '#5c8a44';
 const ERASER_PINK = '#e89a9a';
+
+function drawWalkIcon(ctx) {
+    ctx.save();
+    ctx.translate(22, 22);
+    ctx.fillStyle = INK;
+    // A left and a right shoe print, one step apart.
+    for (const [x, y, tilt] of [[-6, 4, -0.12], [6, -4, 0.12]]) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(tilt);
+        ctx.beginPath();
+        ctx.ellipse(0, -3, 4, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(0, 7, 3, 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
+    ctx.restore();
+}
 
 function drawPlaceIcon(ctx) {
     // Map-pin marker — the universally-recognised "drop something here"

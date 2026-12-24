@@ -33,6 +33,8 @@ arranging things until they look right.
   6× display resolution at load time, baked into high-DPI cached
   layers, then composited per frame so the canvas stays crisp at
   every zoom on every screen density.
+- **Two people to walk around.** They go around houses, trees and
+  water, cross bridges, and step aside when you build where they stand.
 - **Auto-save.** Every change is saved to `localStorage` in this
   browser and re-loaded on the next visit.
 - **Tasteful sound design.** Distinct placement sounds for water,
@@ -54,6 +56,7 @@ arranging things until they look right.
 | Shift + drag | Pan camera |
 | Scroll wheel | Zoom |
 | `H` / `V` | Flip the placement preview |
+| `W` | Walk mode: click where to go, click a person to switch |
 | `E` | Toggle erase mode |
 | `G` | Toggle grid overlay |
 | `1`–`5` | Switch palette categories |
@@ -68,6 +71,7 @@ arranging things until they look right.
 | Long-press (~420 ms) | Erase the tile under your finger |
 | Two-finger pinch | Zoom |
 | Two-finger drag | Pan camera |
+| Tap in walk mode (footprints) | Walk there; tap a person to switch |
 
 ## Run it locally
 
@@ -114,6 +118,9 @@ netlify deploy --prod
 │   ├── grid/
 │   │   ├── IsoGrid.js       # screen ↔ cell math
 │   │   └── TileMap.js       # terrain + objects, occupancy index
+│   ├── people/
+│   │   ├── People.js        # who is where, walking, which picture
+│   │   └── paths.js         # where people can walk, shortest way
 │   ├── building/
 │   │   └── PlacementSystem.js
 │   ├── assets/

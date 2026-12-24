@@ -13,10 +13,11 @@ const KEY = CONFIG.storageKey;
 const UNREADABLE_KEY = `${KEY}.unreadable`;
 
 export const SaveSystem = {
-    save(tileMap, camera) {
+    save(tileMap, camera, people) {
         const payload = {
             v: 1,
             tileMap: tileMap.serialize(),
+            people: people.serialize(),
             camera: {
                 offsetX: camera.offsetX,
                 offsetY: camera.offsetY,
@@ -34,7 +35,7 @@ export const SaveSystem = {
         }
     },
 
-    load(tileMap, camera) {
+    load(tileMap, camera, people) {
         let raw = null;
         try {
             raw = localStorage.getItem(KEY);
@@ -46,6 +47,7 @@ export const SaveSystem = {
                 throw new Error('save is incomplete');
             }
             tileMap.deserialize(data.tileMap, d => new PlacedObject(d));
+            people.deserialize(data.people);
             const sameScreen = data.viewWidth == null || data.viewWidth === window.innerWidth;
             if (data.camera && sameScreen) {
                 camera.offsetX = data.camera.offsetX;

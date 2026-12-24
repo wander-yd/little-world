@@ -36,6 +36,7 @@ async function main() {
     const ui = new UIManager(game);
     game.ui = ui;
     ui.update();
+    await game.people.loadPictures();
 
     // Try to restore previous session.
     if (game.load()) {
@@ -44,6 +45,7 @@ async function main() {
         seedExampleVillage(game);
     }
     game.startAutoSave();
+    game.showPeople();
 
     loadingScreen.classList.add('hidden');
     app.classList.remove('hidden');

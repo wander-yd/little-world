@@ -37,6 +37,7 @@ import { CONFIG } from '../config.js';
 import { cellToScreen } from '../grid/IsoGrid.js';
 import { getAsset } from '../assets/assetLoader.js';
 import { ASSET_INDEX } from '../assets/assetManifest.js';
+import { isBridge } from '../people/paths.js';
 
 const TW = CONFIG.tile.w;
 const TH = CONFIG.tile.h;
@@ -62,12 +63,20 @@ const SHADOW_ALPHA       = 0.32;
 const BACK_DRIFT_X       = 0.16;
 const BACK_DRIFT_Y       = 0.48;
 
+// The bridge's near railing in its picture (0 to 1), for people behind it.
+const NEAR_RAILING = [
+    [0.16, 0.17], [0.24, 0.24], [0.48, 0.42], [0.56, 0.42],
+    [0.56, 0.78], [0.48, 0.64], [0.22, 0.46], [0.16, 0.54],
+];
+
 export class Renderer {
     constructor(canvas, camera, tileMap) {
         this.canvas = canvas;
         this.ctx = canvas.getContext('2d', { alpha: true });
         this.camera = camera;
         this.tileMap = tileMap;
+        this.people = null;          // set by Game
+        this.walkMode = false;
 
         // Visibility toggles
         this.showGrid = false;
@@ -149,6 +158,8 @@ export class Renderer {
         }
         this._dirty = true;
     }
+
+    get isAnimating() { return this._anims.size > 0; }
 
     _snapshotAnims() {
         const now = performance.now();
@@ -661,6 +672,14 @@ export class Renderer {
             });
         }
 
+        for (const one of this.people?.drawables() ?? []) {
+            items.push({ key: one.x + one.y, draw: () => this._drawPerson(one) });
+        }
+        const goal = this.walkMode && this.people?.active.goal;
+        if (goal) {
+            items.push({ key: goal.gx + goal.gy - 0.001, draw: () => this._drawGoal(goal) });
+        }
+
         // Hover highlight + preview.
         if (this.hoverCell) {
             const { gx, gy } = this.hoverCell;
@@ -695,6 +714,95 @@ export class Renderer {
 
         if (items.length > 1) items.sort((a, b) => a.key - b.key);
         for (const item of items) item.draw();
+    }
+
+    /* ── People ───────────────────────────────────────────────── */
+
+    /**
+     * People move while the objects layer stays baked, so after drawing one
+     * we draw the objects standing in front of them again, only inside the
+     * person's own box.
+     */
+    _drawPerson({ person, x, y, feet, box, source }) {
+        const ctx = this.ctx;
+        ctx.save();
+        ctx.fillStyle = 'rgba(35, 25, 10, 0.26)';
+        ctx.beginPath();
+        ctx.ellipse(feet.x, feet.y, 13, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.drawImage(person.sheet, source.x, source.y, source.w, source.h, box.x, box.y, box.w, box.h);
+
+        const inFront = this.tileMap.objects.filter(obj => {
+            if (this._animObjectIds.has(obj.id)) return false;
+            const { w, d } = obj.footprint;
+            if (x + 0.5 >= obj.gx + w || y + 0.5 >= obj.gy + d) return false;
+            if (x + 0.5 >= obj.gx && y + 0.5 >= obj.gy) return false; // standing on it
+            const asset = getAsset(obj.assetId);
+            if (!asset) return false;
+            const at = cellToScreen(obj.gx, obj.gy);
+            const left = at.x - asset.anchorX, top = at.y - asset.anchorY;
+            return left < box.x + box.w && left + asset.width > box.x
+                && top < box.y + box.h && top + asset.height > box.y;
+        });
+        const under = this.tileMap.objectAt(Math.round(x), Math.round(y));
+        if (isBridge(under)) this._drawNearRailing(under);
+        if (inFront.length) {
+            ctx.beginPath();
+            ctx.rect(box.x, box.y, box.w, box.h);
+            ctx.clip();
+            inFront.sort((a, b) => a.sortKey() - b.sortKey());
+            for (const obj of inFront) this._drawStaticObject(ctx, obj);
+        }
+        ctx.restore();
+
+        if (this.walkMode && person === this.people.active) this._drawActiveMark(feet.x, box.y - 2);
+    }
+
+    _drawNearRailing(bridge) {
+        const asset = getAsset(bridge.assetId);
+        if (!asset) return;
+        const ctx = this.ctx;
+        const at = cellToScreen(bridge.gx, bridge.gy);
+        const left = at.x - asset.anchorX, top = at.y - asset.anchorY;
+        ctx.save();
+        ctx.beginPath();
+        for (const [px, py] of NEAR_RAILING) ctx.lineTo(left + px * asset.width, top + py * asset.height);
+        ctx.clip();
+        this._drawStaticObject(ctx, bridge);
+        ctx.restore();
+    }
+
+    /** Small arrow over whoever is being walked. */
+    _drawActiveMark(x, y) {
+        const ctx = this.ctx;
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(x - 6, y - 7);
+        ctx.lineTo(x + 6, y - 7);
+        ctx.lineTo(x, y);
+        ctx.closePath();
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#fafaf5';
+        ctx.stroke();
+        ctx.fillStyle = '#1b5ba8';
+        ctx.fill();
+        ctx.restore();
+    }
+
+    /** Ring on the cell someone is walking to. */
+    _drawGoal({ gx, gy }) {
+        const ctx = this.ctx;
+        const { x, y } = cellToScreen(gx + 0.5, gy + 0.5);
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(x, y, 15, 7.5, 0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(250, 250, 245, 0.35)';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#fafaf5';
+        ctx.stroke();
+        ctx.restore();
     }
 
     _drawAnimatingObject(obj, t) {

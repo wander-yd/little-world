@@ -58,7 +58,7 @@ for (const entry of ENTRIES) {
         filter: (s) => {
             const name = s.split('/').pop();
             if (name === '.DS_Store') return false;
-            if (name.endsWith('.webp')) return false;
+            if (name.endsWith('.webp') && s.includes('newAsset')) return false;
             return true;
         },
     });
